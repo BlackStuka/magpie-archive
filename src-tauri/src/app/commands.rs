@@ -1,7 +1,10 @@
 use serde::Serialize;
 use tauri::State;
 
-use crate::protocol::PROTOCOL_VERSION;
+use crate::{
+    discovery::{DiscoveryError, DiscoverySnapshot, NearbyDevice},
+    protocol::PROTOCOL_VERSION,
+};
 
 use super::runtime::SecurityRuntime;
 
@@ -29,6 +32,55 @@ pub(crate) fn get_app_info(security: State<'_, SecurityRuntime>) -> AppInfo {
         device_id: security.identity().device_id().to_string(),
         fingerprint: security.identity().fingerprint().to_string(),
         service_port: security.service_port(),
+    }
+}
+
+#[tauri::command]
+pub(crate) fn get_nearby_devices(
+    security: State<'_, SecurityRuntime>,
+) -> Result<DiscoverySnapshot, IpcError> {
+    security.discovery().snapshot().map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub(crate) async fn connect_manual(
+    address: String,
+    security: State<'_, SecurityRuntime>,
+) -> Result<NearbyDevice, IpcError> {
+    security
+        .discovery()
+        .connect_manual(&address)
+        .await
+        .map_err(IpcError::from)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IpcError {
+    code: &'static str,
+    message: &'static str,
+    retryable: bool,
+}
+
+impl From<DiscoveryError> for IpcError {
+    fn from(error: DiscoveryError) -> Self {
+        match error {
+            DiscoveryError::RegistryUnavailable => Self {
+                code: "discovery_unavailable",
+                message: "Device discovery is temporarily unavailable.",
+                retryable: true,
+            },
+            DiscoveryError::SelfConnection => Self {
+                code: "self_connection",
+                message: "The address points to this Magpie instance.",
+                retryable: false,
+            },
+            DiscoveryError::Manual(_) => Self {
+                code: "manual_connection_failed",
+                message: "The secure connection to the supplied address failed.",
+                retryable: true,
+            },
+        }
     }
 }
 

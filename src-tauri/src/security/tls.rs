@@ -18,7 +18,7 @@ use tokio::{net::TcpStream, runtime::Handle as TokioHandle, task::JoinHandle};
 use tokio_rustls::TlsConnector;
 use x509_parser::parse_x509_certificate;
 
-use crate::protocol::{Capability, DeviceInfo, PROTOCOL_VERSION};
+use crate::protocol::{Capability, DeviceInfo, PROTOCOL_VERSION, dto::ValidationError};
 
 use super::{DeviceIdentity, Fingerprint};
 
@@ -138,6 +138,7 @@ pub async fn fetch_device_info(
     }
     let body = response.into_body().collect().await?.to_bytes();
     let info: DeviceInfo = serde_json::from_slice(&body)?;
+    info.validate()?;
     if info.fingerprint != transport_fingerprint.to_string() {
         return Err(TlsError::ResponseFingerprintMismatch);
     }
@@ -373,6 +374,8 @@ pub enum TlsError {
     HttpRequest(#[from] hyper::http::Error),
     #[error("JSON response is invalid: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("device information is invalid: {0}")]
+    DeviceInfo(#[from] ValidationError),
     #[error("TLS server name is invalid")]
     InvalidServerName,
     #[error("TLS peer did not provide a certificate")]

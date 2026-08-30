@@ -120,7 +120,7 @@ export function AppShell({ children }: AppShellProps) {
             </p>
           </div>
           <div className="rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
-            M0
+            M1
           </div>
         </header>
         {children}

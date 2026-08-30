@@ -122,6 +122,17 @@ impl DeviceRegistry {
         });
         devices
     }
+
+    pub(crate) fn mdns_service_ids(&self) -> Vec<String> {
+        self.devices
+            .values()
+            .flat_map(|record| record.observations.values())
+            .filter(|observation| observation.method == DiscoveryMethod::Mdns)
+            .map(|observation| observation.service_id.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
 }
 
 #[derive(Default)]
@@ -264,5 +275,23 @@ mod tests {
         registry.upsert(observation("new", device_id, "Alice", "66", "10.0.0.2"));
 
         assert_eq!(registry.devices().len(), 2);
+    }
+
+    #[test]
+    fn exposes_only_mdns_services_for_active_verification() {
+        let mut registry = DeviceRegistry::default();
+        let device_id = Uuid::new_v4();
+        registry.upsert(observation(
+            "service-a",
+            device_id,
+            "Alice",
+            "77",
+            "10.0.0.2",
+        ));
+        let mut manual = observation("manual:alice", device_id, "Alice", "77", "10.0.0.2");
+        manual.method = DiscoveryMethod::Manual;
+        registry.upsert(manual);
+
+        assert_eq!(registry.mdns_service_ids(), ["service-a"]);
     }
 }

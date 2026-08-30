@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use mdns_sd::{ResolvedService, ServiceDaemon, ServiceEvent, ServiceInfo};
+use mdns_sd::{DaemonStatus, ResolvedService, ServiceDaemon, ServiceEvent, ServiceInfo};
 use tauri::{AppHandle, Emitter};
 use thiserror::Error;
 use tokio::{runtime::Handle as TokioHandle, task::JoinHandle};
@@ -21,6 +21,9 @@ pub(crate) const SERVICE_TYPE: &str = "_magpie._tcp.local.";
 pub(crate) const DEVICE_ONLINE_EVENT: &str = "magpie://device/online";
 pub(crate) const DEVICE_OFFLINE_EVENT: &str = "magpie://device/offline";
 pub(crate) const DEVICE_CHANGED_EVENT: &str = "magpie://device/changed";
+const VERIFY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+const VERIFY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(7);
+const SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
 pub(crate) struct DiscoveryService {
     app: AppHandle,
@@ -113,7 +116,8 @@ impl DiscoveryService {
 
 struct MdnsRuntime {
     daemon: ServiceDaemon,
-    task: JoinHandle<()>,
+    browser_task: JoinHandle<()>,
+    verifier_task: JoinHandle<()>,
 }
 
 impl MdnsRuntime {
@@ -147,10 +151,13 @@ impl MdnsRuntime {
         let receiver = daemon.browse(SERVICE_TYPE)?;
         let local_device_id = identity.device_id();
         let local_fingerprint = identity.fingerprint().to_string();
-        let task = runtime.spawn(async move {
+        let browser_app = app.clone();
+        let browser_registry = Arc::clone(&registry);
+        let browser_task = runtime.spawn(async move {
             while let Ok(event) = receiver.recv_async().await {
                 match event {
                     ServiceEvent::ServiceResolved(info) => {
+                        tracing::debug!(service = %info.get_fullname(), "mDNS service resolved");
                         let Ok(observation) = observation_from_resolved(&info) else {
                             continue;
                         };
@@ -159,14 +166,19 @@ impl MdnsRuntime {
                         {
                             continue;
                         }
-                        if let Err(error) = apply_observation(&registry, &app, observation) {
+                        if let Err(error) =
+                            apply_observation(&browser_registry, &browser_app, observation)
+                        {
                             tracing::error!(error = %error, "failed to update discovered devices");
                         }
                     }
                     ServiceEvent::ServiceRemoved(_, fullname) => {
-                        if let Err(error) =
-                            remove_service(&registry, &app, &fullname.to_ascii_lowercase())
-                        {
+                        tracing::debug!(service = %fullname, "mDNS service removed");
+                        if let Err(error) = remove_service(
+                            &browser_registry,
+                            &browser_app,
+                            &fullname.to_ascii_lowercase(),
+                        ) {
                             tracing::error!(error = %error, "failed to remove a discovered device");
                         }
                     }
@@ -175,15 +187,57 @@ impl MdnsRuntime {
             }
         });
 
-        Ok(Self { daemon, task })
+        let verifier_daemon = daemon.clone();
+        let verifier_registry = Arc::clone(&registry);
+        let verifier_task = runtime.spawn(async move {
+            let mut interval = tokio::time::interval(VERIFY_INTERVAL);
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            interval.tick().await;
+
+            loop {
+                interval.tick().await;
+                let service_ids = match verifier_registry.read() {
+                    Ok(registry) => registry.mdns_service_ids(),
+                    Err(_) => {
+                        tracing::error!("failed to read discovered devices for verification");
+                        continue;
+                    }
+                };
+
+                for service_id in service_ids {
+                    if let Err(error) = verifier_daemon.verify(service_id.clone(), VERIFY_TIMEOUT) {
+                        tracing::warn!(service = %service_id, error = %error, "failed to verify mDNS service");
+                    }
+                }
+            }
+        });
+
+        Ok(Self {
+            daemon,
+            browser_task,
+            verifier_task,
+        })
     }
 }
 
 impl Drop for MdnsRuntime {
     fn drop(&mut self) {
+        self.verifier_task.abort();
+        self.browser_task.abort();
         let _ = self.daemon.stop_browse(SERVICE_TYPE);
-        let _ = self.daemon.shutdown();
-        self.task.abort();
+        match self.daemon.shutdown() {
+            Ok(receiver) => {
+                if !matches!(
+                    receiver.recv_timeout(SHUTDOWN_TIMEOUT),
+                    Ok(DaemonStatus::Shutdown)
+                ) {
+                    tracing::warn!("mDNS daemon did not finish graceful shutdown in time");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(error = %error, "failed to request mDNS daemon shutdown");
+            }
+        }
     }
 }
 
@@ -273,6 +327,12 @@ fn remove_service(
 
 fn emit_updates(app: &AppHandle, updates: Vec<DiscoveryUpdate>) {
     for update in updates {
+        let (event, device) = match &update {
+            DiscoveryUpdate::Online(device) => ("online", device),
+            DiscoveryUpdate::Changed(device) => ("changed", device),
+            DiscoveryUpdate::Offline(device) => ("offline", device),
+        };
+        tracing::info!(event, device_id = %device.device_id, "device discovery state changed");
         let result = match update {
             DiscoveryUpdate::Online(device) => app.emit(DEVICE_ONLINE_EVENT, device),
             DiscoveryUpdate::Changed(device) => app.emit(DEVICE_CHANGED_EVENT, device),
@@ -307,6 +367,14 @@ enum MdnsError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn active_verification_meets_the_offline_deadline() {
+        assert!(
+            VERIFY_INTERVAL + VERIFY_TIMEOUT <= std::time::Duration::from_secs(10),
+            "mDNS verification must remove an unreachable device within ten seconds",
+        );
+    }
 
     #[test]
     fn parses_a_protocol_compliant_service_record() {

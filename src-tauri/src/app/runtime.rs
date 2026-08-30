@@ -1,12 +1,16 @@
 use std::{net::SocketAddr, sync::Arc};
 
+use tauri::AppHandle;
 use thiserror::Error;
 
-use crate::security::{
-    DeviceIdentity, SystemSecretStore,
-    identity::IdentityError,
-    secret_store::SecretStoreError,
-    tls::{InfoServer, TlsError},
+use crate::{
+    discovery::DiscoveryService,
+    security::{
+        DeviceIdentity, SystemSecretStore,
+        identity::IdentityError,
+        secret_store::SecretStoreError,
+        tls::{InfoServer, TlsError},
+    },
 };
 
 const DEFAULT_PORT: u16 = 53_318;
@@ -14,11 +18,12 @@ const CREDENTIAL_SERVICE: &str = "io.magpie.desktop";
 
 pub(crate) struct SecurityRuntime {
     identity: Arc<DeviceIdentity>,
+    discovery: DiscoveryService,
     server: InfoServer,
 }
 
 impl SecurityRuntime {
-    pub(crate) fn initialize() -> Result<Self, RuntimeError> {
+    pub(crate) fn initialize(app: AppHandle) -> Result<Self, RuntimeError> {
         let store = SystemSecretStore::new(CREDENTIAL_SERVICE)?;
         // Credential Manager is a synchronous OS API and startup cannot expose
         // network identity until this operation has completed.
@@ -34,8 +39,18 @@ impl SecurityRuntime {
                     async_runtime.inner(),
                 )
             })?;
+        let discovery = DiscoveryService::start(
+            app,
+            Arc::clone(&identity),
+            server.address().port(),
+            async_runtime.inner(),
+        );
 
-        Ok(Self { identity, server })
+        Ok(Self {
+            identity,
+            discovery,
+            server,
+        })
     }
 
     pub(crate) fn identity(&self) -> &DeviceIdentity {
@@ -44,6 +59,10 @@ impl SecurityRuntime {
 
     pub(crate) const fn service_port(&self) -> u16 {
         self.server.address().port()
+    }
+
+    pub(crate) const fn discovery(&self) -> &DiscoveryService {
+        &self.discovery
     }
 }
 

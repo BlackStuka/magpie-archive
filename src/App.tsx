@@ -7,6 +7,7 @@ import { DropZone } from "@/components/drop-zone";
 import { NearbyDevices } from "@/components/nearby-devices";
 import { SystemStatus } from "@/components/system-status";
 import { useFileDrop } from "@/hooks/use-file-drop";
+import { useDeviceDiscovery } from "@/hooks/use-device-discovery";
 import { useSettingsStore } from "@/stores/settings";
 import type { AppInfo } from "@/types/app";
 
@@ -17,6 +18,7 @@ function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [bridgeError, setBridgeError] = useState(false);
   const [isCheckingBridge, setIsCheckingBridge] = useState(true);
+  useDeviceDiscovery();
 
   const checkBridge = useCallback(async () => {
     setIsCheckingBridge(true);

@@ -25,6 +25,7 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 keyring = { version = "4.1", features = ["v1"] }
+mdns-sd = "0.21"
 rand = "0.9"
 rcgen = { version = "0.14", features = ["aws_lc_rs"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }

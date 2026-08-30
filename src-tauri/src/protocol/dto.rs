@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use ts_rs::TS;
-use uuid::Uuid;
+use uuid::{Uuid, Version};
 
 use super::{
     limits::{
@@ -29,6 +29,19 @@ pub struct DeviceInfo {
     pub platform: String,
     pub fingerprint: String,
     pub capabilities: Vec<Capability>,
+}
+
+impl DeviceInfo {
+    pub fn validate(&self) -> Result<ProtocolVersion, ValidationError> {
+        let version = validate_protocol_version(&self.protocol_version)?;
+        validate_uuid_v4(self.device_id)?;
+        validate_device_name(&self.device_name)?;
+        validate_hex("fingerprint", &self.fingerprint, 64)?;
+        if !matches!(self.platform.as_str(), "windows" | "macos" | "linux") {
+            return Err(ValidationError::Platform);
+        }
+        Ok(version)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -64,14 +77,9 @@ pub struct CreateTransferRequest {
 
 impl CreateTransferRequest {
     pub fn validate(&self) -> Result<ProtocolVersion, ValidationError> {
-        let version = self
-            .protocol_version
-            .parse::<ProtocolVersion>()
-            .map_err(|_| ValidationError::InvalidProtocolVersion)?;
-        version
-            .ensure_compatible()
-            .map_err(|_| ValidationError::UnsupportedProtocolVersion)?;
+        let version = validate_protocol_version(&self.protocol_version)?;
 
+        validate_uuid_v4(self.sender.device_id)?;
         validate_device_name(&self.sender.device_name)?;
         validate_hex("sender.fingerprint", &self.sender.fingerprint, 64)?;
         validate_hex("sessionNonce", &self.session_nonce, 64)?;
@@ -82,6 +90,7 @@ impl CreateTransferRequest {
 
         let mut total_name_bytes = 0usize;
         for file in &self.files {
+            validate_uuid_v4(file.file_id)?;
             let name_bytes = file.display_name.len();
             if name_bytes == 0 || name_bytes > MAX_FILE_NAME_BYTES {
                 return Err(ValidationError::FileName);
@@ -129,6 +138,10 @@ pub enum ValidationError {
     UnsupportedProtocolVersion,
     #[error("device name must contain between 1 and 64 UTF-8 bytes")]
     DeviceName,
+    #[error("identifier must be an RFC-compatible UUID v4")]
+    Uuid,
+    #[error("platform must be windows, macos, or linux")]
+    Platform,
     #[error("file count must contain between 1 and 100 files")]
     FileCount,
     #[error("file display name has an invalid UTF-8 byte length")]
@@ -144,6 +157,23 @@ pub enum ValidationError {
 fn validate_device_name(value: &str) -> Result<(), ValidationError> {
     if value.is_empty() || value.len() > 64 {
         return Err(ValidationError::DeviceName);
+    }
+    Ok(())
+}
+
+fn validate_protocol_version(value: &str) -> Result<ProtocolVersion, ValidationError> {
+    let version = value
+        .parse::<ProtocolVersion>()
+        .map_err(|_| ValidationError::InvalidProtocolVersion)?;
+    version
+        .ensure_compatible()
+        .map_err(|_| ValidationError::UnsupportedProtocolVersion)?;
+    Ok(version)
+}
+
+fn validate_uuid_v4(value: Uuid) -> Result<(), ValidationError> {
+    if value.get_version() != Some(Version::Random) {
+        return Err(ValidationError::Uuid);
     }
     Ok(())
 }
@@ -167,13 +197,13 @@ mod tests {
         CreateTransferRequest {
             protocol_version: "1.0".to_owned(),
             sender: SenderInfo {
-                device_id: Uuid::nil(),
+                device_id: Uuid::new_v4(),
                 device_name: "Alice-PC".to_owned(),
                 fingerprint: "01".repeat(32),
             },
             session_nonce: "02".repeat(32),
             files: vec![FileManifest {
-                file_id: Uuid::nil(),
+                file_id: Uuid::new_v4(),
                 display_name: "文件 example.txt".to_owned(),
                 size: 1024,
                 sha256: "ab".repeat(32),

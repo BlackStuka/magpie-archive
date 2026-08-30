@@ -4,4 +4,7 @@ export interface AppInfo {
   protocolVersion: string;
   platform: string;
   runtime: "tauri" | "browser-preview";
+  deviceId: string;
+  fingerprint: string;
+  servicePort: number;
 }

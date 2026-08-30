@@ -1,0 +1,8 @@
+{
+  "protocolVersion": "1.0",
+  "deviceId": "00000000-0000-4000-8000-000000000001",
+  "deviceName": "Alice-PC",
+  "platform": "windows",
+  "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "capabilities": ["upload", "resume"]
+}

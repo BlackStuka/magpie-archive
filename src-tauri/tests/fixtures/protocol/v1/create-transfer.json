@@ -1,0 +1,18 @@
+{
+  "protocolVersion": "1.0",
+  "sender": {
+    "deviceId": "00000000-0000-4000-8000-000000000001",
+    "deviceName": "Alice-PC",
+    "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "sessionNonce": "abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd",
+  "files": [
+    {
+      "fileId": "00000000-0000-4000-8000-000000000002",
+      "displayName": "鹊桥 example.txt",
+      "size": 1048576,
+      "sha256": "abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd",
+      "modifiedAt": "2026-08-30T00:00:00Z"
+    }
+  ]
+}

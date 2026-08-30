@@ -1,7 +1,9 @@
 import {
   Cable,
   CheckCircle2,
+  Fingerprint,
   Laptop,
+  Radio,
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
@@ -90,6 +92,18 @@ export function SystemStatus({
           icon={ShieldCheck}
           label={t("status.protocol")}
           value={appInfo?.protocolVersion ?? "—"}
+        />
+        <Separator />
+        <StatusRow
+          icon={Fingerprint}
+          label={t("status.identity")}
+          value={appInfo?.deviceId ?? "—"}
+        />
+        <Separator />
+        <StatusRow
+          icon={Radio}
+          label={t("status.secureService")}
+          value={appInfo ? `TLS 1.3 · ${appInfo.servicePort}` : "—"}
         />
         <Separator />
         <StatusRow
